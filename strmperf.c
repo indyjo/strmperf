@@ -96,6 +96,21 @@ static void con_put_time(unsigned long ticks)
 	con_put_ulong_2(frac);
 }
 
+static unsigned long throughput_hundredths(unsigned long bytes, unsigned long ticks)
+{
+	unsigned long hundredths;
+	unsigned long rem;
+	unsigned long scaled;
+
+	/* (bytes * 20000) / ticks without a widening multiply. */
+	hundredths = (bytes / ticks) * 20000UL;
+	rem = bytes % ticks;
+	scaled = rem * 200UL;
+	hundredths += (scaled / ticks) * 100UL;
+	hundredths += ((scaled % ticks) * 100UL) / ticks;
+	return hundredths;
+}
+
 static void con_put_throughput(unsigned long bytes, unsigned long ticks)
 {
 	if (ticks == 0UL || bytes == 0UL) {
@@ -103,8 +118,7 @@ static void con_put_throughput(unsigned long bytes, unsigned long ticks)
 		return;
 	}
 
-	/* B/s with two decimals, fixed-point: bytes/ticks * 200 Hz * 100. */
-	con_put_fixed2((bytes * 20000UL) / ticks);
+	con_put_fixed2(throughput_hundredths(bytes, ticks));
 }
 
 static int parse_ulong(const char *s, unsigned long *out)
@@ -188,12 +202,12 @@ static void wait_until(unsigned long deadline)
 		;
 }
 
-static void print_progress(unsigned long milestone_bytes, unsigned long elapsed_ticks)
+static void print_progress(unsigned long milestone_bytes, unsigned long segment_bytes, unsigned long segment_ticks)
 {
 	con_puts("Read ");
 	con_put_ulong(milestone_bytes >> 10);
 	con_puts(" kB. Avg ");
-	con_put_throughput(milestone_bytes, elapsed_ticks);
+	con_put_throughput(segment_bytes, segment_ticks);
 	con_puts(" B/s.");
 	con_newline();
 }
@@ -312,6 +326,7 @@ static int run_benchmark(const char *path, long chunk_size, unsigned long interv
 	unsigned long next_progress;
 	unsigned long deadline;
 	unsigned long start_ticks;
+	unsigned long progress_ticks;
 	long full_reads = 0;
 	long partial_reads = 0;
 	long partial_bytes = 0;
@@ -354,6 +369,7 @@ static int run_benchmark(const char *path, long chunk_size, unsigned long interv
 
 	start_ticks = read_hz200();
 	deadline = start_ticks;
+	progress_ticks = start_ticks;
 	next_progress = (unsigned long)PROGRESS_BYTES;
 
 	for (;;) {
@@ -384,8 +400,11 @@ static int run_benchmark(const char *path, long chunk_size, unsigned long interv
 
 		total_bytes += (unsigned long)nread;
 		while (total_bytes >= next_progress) {
-			elapsed_ticks = read_hz200() - start_ticks;
-			print_progress(next_progress, elapsed_ticks);
+			const unsigned long now = read_hz200();
+			const unsigned long seg_ticks = now - progress_ticks;
+
+			print_progress(next_progress, (unsigned long)PROGRESS_BYTES, seg_ticks);
+			progress_ticks = now;
 			next_progress += (unsigned long)PROGRESS_BYTES;
 		}
 

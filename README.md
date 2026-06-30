@@ -43,10 +43,11 @@ interval: 4 ticks (20 ms)
 reading...
 ```
 
-Every 128 kB while reading:
+Every 128 kB while reading (throughput for that block only):
 
 ```
-Read 128 kB. Avg 8234.56 B/s.
+Read 128 kB. Avg 2560.25 B/s.
+Read 256 kB. Avg 2571.00 B/s.
 ```
 
 At EOF:
